@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.ftc_code;
 
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -30,7 +31,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
  * encoder ticks per second. These motors report 28 ticks per revolution, so
  * RPM = ticks/sec / 28 * 60.
  */
-
+@Disabled
 @TeleOp(name = "Mechanum Teleop", group = "StarterBot")
 
 public class MechanumFor2 extends OpMode {

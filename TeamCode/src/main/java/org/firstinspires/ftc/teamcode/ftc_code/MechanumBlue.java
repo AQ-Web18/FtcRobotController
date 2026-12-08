@@ -29,12 +29,13 @@ import java.util.List;
  * Royal Robotics Guild (FTC 34324) teleop for the goBILDA StarterBot with mecanum wheels.
  *
  * CONTROLS
- *   GAMEPAD 1 (driver): movement + intake + auto-aim
+ *   GAMEPAD 1 (driver): movement + intake + auto-aim + windmill reverse
  *     Right stick up/down ..... drive forward / backward
  *     Right stick left/right .. strafe left / right
  *     Left stick left/right ... rotate left / right
  *     Right trigger ........... intake in (proportional)
- *     Left trigger ............ intake out / reverse (proportional)
+ *     Left trigger (hold) ..... reverse the INTAKE (proportional) and WINDMILL (clears a
+ *                               jam). Overrides the windmill auto-feed.
  *     A (hold) ................ AUTO-AIM: turns to face the HIVE's AprilTags and drives to
  *                               shooting distance. You can still strafe with the right
  *                               stick while holding A. Let go of A for normal driving.
@@ -209,7 +210,7 @@ public class MechanumBlue extends OpMode {
         initAprilTag();
 
         telemetry.addData("Status", "Initialized");
-        telemetry.addData("Code version", "v9 BLUE - auto-aim (hold gp1 A), shoot signal on gp2");
+        telemetry.addData("Code version", "v12 BLUE - auto-aim (hold gp1 A), intake + windmill reverse (hold gp1 L2), shoot signal on gp2");
         telemetry.addData("Shooter start speed", "%.0f t/s (%.0f RPM)",
                 shooterTargetVelocity, ticksToRpm(shooterTargetVelocity));
     }
@@ -292,7 +293,7 @@ public class MechanumBlue extends OpMode {
         // Intake: right trigger pulls in, left trigger pushes out (gamepad1)
         intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
 
-        // GAMEPAD 2: shooter + windmill
+        // GAMEPAD 2: shooter + windmill (gamepad1 left trigger also reverses the windmill)
         adjustShooterSpeed();
         launch();
 
@@ -324,6 +325,7 @@ public class MechanumBlue extends OpMode {
         } else {
             telemetry.addData("Camera angle", "no CELL in view");
         }
+        telemetry.addData("Intake + windmill", gamepad1.left_trigger > 0.1 ? "REVERSING (gp1 L2)" : "normal");
         telemetry.addData("Shooter target", "%.0f t/s (%.0f RPM)",
                 shooterTargetVelocity, ticksToRpm(shooterTargetVelocity));
         telemetry.addData("Shooter actual", "%.0f t/s (%.0f RPM)",
@@ -447,6 +449,10 @@ public class MechanumBlue extends OpMode {
      * GAMEPAD 2: hold right bumper to spin up the shooter. Once it reaches 96% of the
      * target speed, the windmill feeds elements in. The intake is NOT touched here;
      * it is controlled only by gamepad1.
+     *
+     * GAMEPAD 1: hold the left trigger (L2) to run the windmill in REVERSE (clears a jam).
+     * This overrides the auto-feed and works even when the shooter is off. The intake already
+     * reverses from the same trigger in loop().
      */
     void launch() {
         if (gamepad2.right_bumper) {
@@ -457,7 +463,9 @@ public class MechanumBlue extends OpMode {
 
         double readyVelocity = shooterTargetVelocity * SHOOTER_READY_FRACTION;
 
-        if (gamepad2.right_bumper && shooter.getVelocity() > readyVelocity) {
+        if (gamepad1.left_trigger > 0.1) {
+            windmillServo.setPower(-1);
+        } else if (gamepad2.right_bumper && shooter.getVelocity() > readyVelocity) {
             windmillServo.setPower(1);
         } else {
             windmillServo.setPower(0);
