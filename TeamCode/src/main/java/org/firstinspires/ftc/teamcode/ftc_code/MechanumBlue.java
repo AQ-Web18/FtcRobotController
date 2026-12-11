@@ -81,6 +81,14 @@ public class MechanumBlue extends OpMode {
     // Scales turning speed. 0.90 = 10% slower than full. Strafing and forward are unaffected.
     public static final double TURN_SCALE = 0.90;
 
+    /*
+     * Stick deadzone. Worn sticks often rest at 0.02-0.06 instead of 0. That tiny drift gets
+     * added to the wheel powers, pushes the biggest one above 1.0, and the normalizer then
+     * scales ALL four wheels down, which costs top speed. Anything smaller than this counts as 0.
+     * If the robot still creeps with the sticks released, raise it a little (max ~0.10).
+     */
+    public static final double STICK_DEADZONE = 0.05;
+
     // ----- Auto-aim settings (TUNE THESE ON YOUR ROBOT) -----
     /*
      * BIOBUZZ + SDK 12.0: the 4 tags on each CELL are read together as one "cluster".
@@ -182,6 +190,18 @@ public class MechanumBlue extends OpMode {
         rightFront.setDirection(DcMotor.Direction.REVERSE);
         rightBack.setDirection(DcMotor.Direction.REVERSE);
 
+        /*
+         * SPEED: run the drive wheels WITHOUT encoder velocity control. RUN_USING_ENCODER holds
+         * back power as headroom so the PID can match wheel speeds, which caps top speed at
+         * roughly 80-85%. RUN_WITHOUT_ENCODER sends full battery voltage at full stick.
+         * We set it on purpose because a motor can keep the mode a previous OpMode left it in.
+         * (The SHOOTER still uses RUN_USING_ENCODER below; it needs steady speed, not top speed.)
+         */
+        leftFront.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        leftBack.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        rightFront.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        rightBack.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
         // Brake mode makes the robot stop quickly when the sticks are released
         leftFront.setZeroPowerBehavior(BRAKE);
         leftBack.setZeroPowerBehavior(BRAKE);
@@ -210,7 +230,7 @@ public class MechanumBlue extends OpMode {
         initAprilTag();
 
         telemetry.addData("Status", "Initialized");
-        telemetry.addData("Code version", "v12 BLUE - auto-aim (hold gp1 A), intake + windmill reverse (hold gp1 L2), shoot signal on gp2");
+        telemetry.addData("Code version", "v13 BLUE - full-speed drive (no encoder PID, stick deadzone), auto-aim (hold gp1 A), intake + windmill reverse (hold gp1 L2), shoot signal on gp2");
         telemetry.addData("Shooter start speed", "%.0f t/s (%.0f RPM)",
                 shooterTargetVelocity, ticksToRpm(shooterTargetVelocity));
     }
@@ -241,9 +261,18 @@ public class MechanumBlue extends OpMode {
          * Right stick: forward/back and strafe. Left stick X: rotate (scaled by TURN_SCALE).
          * Pushing a stick forward gives a NEGATIVE y value, so we flip the sign.
          */
-        double forward = -gamepad1.right_stick_y;
-        double strafe  =  gamepad1.right_stick_x;
-        double rotate  =  gamepad1.left_stick_x * TURN_SCALE;
+        // Normal driving: deadzone first, so stick drift can't shrink full-speed driving.
+        // Auto-aim (holding A): raw sticks, exactly like v12, so auto-aim is unchanged.
+        double forward, strafe, rotate;
+        if (gamepad1.a) {
+            forward = -gamepad1.right_stick_y;
+            strafe  =  gamepad1.right_stick_x;
+            rotate  =  gamepad1.left_stick_x * TURN_SCALE;
+        } else {
+            forward = -deadzone(gamepad1.right_stick_y);
+            strafe  =  deadzone(gamepad1.right_stick_x);
+            rotate  =  deadzone(gamepad1.left_stick_x) * TURN_SCALE;
+        }
 
         // Used for the shoot signal on gamepad 2
         boolean aiming = false;
@@ -395,8 +424,20 @@ public class MechanumBlue extends OpMode {
     }
 
     /*
+     * Returns 0 for small stick values (drift), and rescales the rest so the stick still
+     * goes smoothly from 0 up to a full 1.0 (no jump at the edge of the deadzone).
+     */
+    private double deadzone(double value) {
+        if (Math.abs(value) < STICK_DEADZONE) return 0;
+        return Math.signum(value) * (Math.abs(value) - STICK_DEADZONE) / (1.0 - STICK_DEADZONE);
+    }
+
+    /*
      * Standard mecanum math. If any wheel power goes above 1.0, all four are scaled down
      * together so the robot keeps moving in the direction the driver asked for.
+     * SPEED: we only divide when max > 1.0 (never by a fixed denominator), so straight
+     * driving at full stick always gets full power. Combining moves (e.g. full forward + full
+     * turn) still scales down, which is expected: the wheels can't exceed 1.0.
      */
     void mecanumDrive(double forward, double strafe, double rotate) {
         leftFrontPower  = forward + strafe + rotate;
