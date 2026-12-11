@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
 import android.util.Size;
@@ -36,6 +37,8 @@ import java.util.List;
  *     Right trigger ........... intake in (proportional)
  *     Left trigger (hold) ..... reverse the INTAKE (proportional) and WINDMILL (clears a
  *                               jam). Overrides the windmill auto-feed.
+ *     B ....................... LOWER the pollen ramp (stays down)
+ *     X ....................... RAISE the pollen ramp (stowed straight up)
  *     A (hold) ................ AUTO-AIM: turns to face the HIVE's AprilTags and drives to
  *                               shooting distance. You can still strafe with the right
  *                               stick while holding A. Let go of A for normal driving.
@@ -72,6 +75,14 @@ public class MechanumBlue extends OpMode {
     private CRServo leftIntakeServo = null;
     private CRServo rightIntakeServo = null;
     private CRServo windmillServo = null;
+    private Servo rampLeft = null;    // pollen ramp servos (REV Smart Robot Servo V2)
+    private Servo rampRight = null;
+
+    // ----- Pollen ramp (same numbers as the autonomous and PollenRamp.java) -----
+    public static final double RAMP_DOWN_POS  = 0.20;   // ramp flat on the tiles
+    public static final double RAMP_UP_POS    = 0.65;   // stowed straight up
+    public static final double RAMP_LEFT_TRIM = 0.00;   // small offset if the left arm sits a bit off
+    private boolean rampDown = false;
 
     // ----- Vision -----
     private VisionPortal visionPortal = null;
@@ -177,6 +188,11 @@ public class MechanumBlue extends OpMode {
         windmillServo    = hardwareMap.get(CRServo.class, "windmill");
         leftIntakeServo  = hardwareMap.get(CRServo.class, "leftintakeservo");
         rightIntakeServo = hardwareMap.get(CRServo.class, "rightintakeservo");
+        rampLeft   = hardwareMap.get(Servo.class, "rampLeft");
+        rampRight  = hardwareMap.get(Servo.class, "rampRight");
+
+        // The two ramp servos face each other, so one is reversed. Both then get the SAME position.
+        rampLeft.setDirection(Servo.Direction.REVERSE);
 
         /*
          * Each line makes positive power spin that wheel so the robot moves FORWARD.
@@ -230,7 +246,7 @@ public class MechanumBlue extends OpMode {
         initAprilTag();
 
         telemetry.addData("Status", "Initialized");
-        telemetry.addData("Code version", "v13 BLUE - full-speed drive (no encoder PID, stick deadzone), auto-aim (hold gp1 A), intake + windmill reverse (hold gp1 L2), shoot signal on gp2");
+        telemetry.addData("Code version", "v14 BLUE - ramp (gp1 B down / X up), full-speed drive (no encoder PID, stick deadzone), auto-aim (hold gp1 A), intake + windmill reverse (hold gp1 L2), shoot signal on gp2");
         telemetry.addData("Shooter start speed", "%.0f t/s (%.0f RPM)",
                 shooterTargetVelocity, ticksToRpm(shooterTargetVelocity));
     }
@@ -249,6 +265,8 @@ public class MechanumBlue extends OpMode {
 
     @Override
     public void start() {
+        // Ramp starts stowed. Set here (not in init) so nothing moves before START is pressed.
+        setRamp(false);
     }
 
     /*
@@ -329,6 +347,13 @@ public class MechanumBlue extends OpMode {
         // Tell the operator when to shoot
         updateShootSignal(aiming, locked);
 
+        // Pollen ramp (gamepad1): B = lower, X = raise. It stays where you last put it.
+        if (gamepad1.b) {
+            setRamp(true);
+        } else if (gamepad1.x) {
+            setRamp(false);
+        }
+
         // Intake is controlled only by gamepad1's triggers
         intake.setPower(intakePower);
         leftIntakeServo.setPower(intakePower);
@@ -354,6 +379,7 @@ public class MechanumBlue extends OpMode {
         } else {
             telemetry.addData("Camera angle", "no CELL in view");
         }
+        telemetry.addData("Ramp", rampDown ? "DOWN (X to raise)" : "UP (B to lower)");
         telemetry.addData("Intake + windmill", gamepad1.left_trigger > 0.1 ? "REVERSING (gp1 L2)" : "normal");
         telemetry.addData("Shooter target", "%.0f t/s (%.0f RPM)",
                 shooterTargetVelocity, ticksToRpm(shooterTargetVelocity));
@@ -536,6 +562,18 @@ public class MechanumBlue extends OpMode {
             gamepad2.setLedColor(0, 0, 0, Gamepad.LED_DURATION_CONTINUOUS);   // off
         }
         signalState = newState;
+    }
+
+    /*
+     * Moves both ramp servos together. down = true lowers the ramp, false stows it straight up.
+     * Hard stops on the brackets limit the arms, so tune RAMP_DOWN_POS / RAMP_UP_POS just short
+     * of them (if the servos buzz or get hot, they're pushing on a stop).
+     */
+    private void setRamp(boolean down) {
+        double p = down ? RAMP_DOWN_POS : RAMP_UP_POS;
+        rampLeft.setPosition(p + RAMP_LEFT_TRIM);
+        rampRight.setPosition(p);
+        rampDown = down;
     }
 
     // Converts encoder ticks per second to RPM (28 ticks per revolution)
